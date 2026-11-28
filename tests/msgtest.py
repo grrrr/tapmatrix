@@ -8,6 +8,7 @@
 * jump: with a linear ramp as input (exact for the 4-point interpolation) the output is
   y[n] = g[n] * (x[n] - d[n]): gains fade to 0 over xfade with the old delays, the delays jump at the
   turning point, gains fade in over xfade. A row sent during the fade-out sets the targets after it.
+* xfade: no dip: the old tap fades out and the new one in at the same time (sum of the two models).
 * get: after a ramp the current values equal the targets.
 * clear <in>: only that input's row goes silent.
 * first-out: row and jump with a first output set the cells from there on (and jump keeps the others).
@@ -180,11 +181,11 @@ def build(name, sched, nch_out=2):
     """one tapmatrix~ 2 x nch_out, linear ramps as input; arrays d, g, d2, g2, gd, gg (size nch_out)"""
     p = P()
     sn = source(p, ramp=True)
-    t = p.obj(f"tapmatrix~ 2 {nch_out} 100")
+    t = p.obj(f"tapmatrix~ {os.environ.get('TM_FLAGS', '')} 2 {nch_out} 100")
     p.c(sn, 0, t, 0)
     r = p.obj("r ctl")
     p.c(r, 0, t, 0)
-    for a in ("d", "g", "d2", "g2", "gd", "gg"):
+    for a in ("d", "g", "d2", "g2", "dx", "gx", "gd", "gg"):
         p.obj(f"array define {a} {nch_out}")
     so = p.obj(f"snake~ out {nch_out}")
     p.c(t, 0, so, 0)
@@ -248,6 +249,37 @@ def test_jump():
     ok = err.max() < TM_TOL * np.abs(want).max() + 1e-3
     print(f"{'PASS' if ok else 'FAIL'} jump: blocks row {k_row}, jump {k_jump} (+{xb} fade), "
           f"max |y - model| {err.max():.2e} of peak {np.abs(want).max():.0f}", errs[:2])
+    return ok
+
+
+def test_xfade(mode=False, twice=False):
+    """xfade: the old tap fades out at its delay while the new one fades in (no dip): y = ghost + new, each a
+    tap model (linear-ramp input: y = g (x - d)). Cell 0: both move, cell 1: goes silent, cell 2: gain only."""
+    ms = 1000 / SR
+    xb = round(20 / 1000 * SR / N)
+    cmd = "xfade"
+    pre_msg = ""
+    if mode:  # "xfademode 1": a jump is an xfade
+        cmd, pre_msg = "jump", "; ctl xfademode 1"
+    sched = [(10, "; d 0 5 9 3; g 0 0.5 0.8 0.6; ctl row 0 0 d g" + pre_msg),
+             (100, (f"; dx 0 7 7 7; gx 0 0.3 0.3 0.3; ctl {cmd} 0 20 dx gx" if twice else "") +
+              f"; d2 0 21.5 3.25 3; g2 0 0.9 0 0.2; ctl {cmd} 0 20 d2 g2")]
+    x, errs = build("xfademode" if mode else "xfade" + ("2" if twice else ""), sched, 3)
+    n = np.arange(len(x)) + 1.0
+    blocks = len(x) // N
+    d1, g1 = [5 / ms, 9 / ms, 3 / ms], [0.5, 0.8, 0.6]
+    d2, g2 = [21.5 / ms, 3.25 / ms, 3 / ms], [0.9, 0.0, 0.2]
+    k_row = int(np.argmax(np.abs(x[:, 0]) > 0)) // N
+    pre = model(blocks, n, {k_row: [("set", d1[0], g1[0], 0)]})
+    k_x = int(np.argmax(np.abs(x[:blocks * N, 0] - pre) > 1e-3)) // N
+    worst = 0.0
+    for c in range(3):
+        ghost = model(blocks, n, {k_row: [("set", d1[c], g1[c], 0)], k_x: [("set", d1[c], 0.0, xb)]})
+        new = model(blocks, n, {k_x: [("set", d2[c], g2[c], xb)]}) if g2[c] else 0
+        want = ghost + new
+        worst = max(worst, np.abs(x[:blocks * N, c] - want).max() / np.abs(want).max())
+    ok = worst < TM_TOL * 10 and k_x > k_row and not errs
+    print(f"{'PASS' if ok else 'FAIL'} {'xfademode + jump' if mode else 'xfade'}{', twice in one block' if twice else ''}: row {k_row}, xfade {k_x} (+{xb}), max |y - model| {worst:.1e} of peak", errs[:2])
     return ok
 
 
@@ -334,7 +366,7 @@ def test_first():
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    ok = test_row() & test_jump() & test_get_clear() & test_first()
+    ok = test_row() & test_jump() & test_xfade() & test_xfade(True) & test_xfade(twice=True) & test_get_clear() & test_first()
     sys.exit(0 if ok else 1)
 
 

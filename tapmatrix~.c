@@ -23,6 +23,13 @@
  *                                               delays at the turning point, fade in;
  *                                               rows/jumps during the fade-out only
  *                                               change the targets after the dip
+ *   xfade <in> <xfade-ms> <delay-array> <gain-array> [first-out]
+ *                                               crossfade of the row to new delays and
+ *                                               gains without a dip: the old taps fade
+ *                                               out at their delays while new ones fade
+ *                                               in (a second reader per cell, made by
+ *                                               the first xfade; costs only while fading)
+ *   xfademode 0/1                               1: every jump is an xfade (default 0)
  *   get <in> <delay-array> <gain-array>         the row's current delays (ms), gains
  *   ramp <ms>                                   default ramp time
  *   clear [in]                                  all gains (or one input's) to 0 at once
@@ -101,6 +108,7 @@ typedef struct _tapmatrix {
     int x_os;                       /* -oversample */
     t_sample *x_oring;              /* [ins][mir + len], -oversample: the half-sample values */
     t_tap *x_tap;                   /* [outs][ins] */
+    t_tap *x_gh;                    /* [outs][ins] xfade: the old tap fading out (made by the first xfade) */
     int *x_jleft;                   /* [ins] jump: blocks to the dip's turning point + 1, 0 = none */
     int *x_jxb;                     /* [ins] jump: fade length in blocks */
     int x_fixed;
@@ -112,6 +120,7 @@ typedef struct _tapmatrix {
     t_mvtap *x_mv;                  /* [ins], moving taps of one output */
     void *x_mvmem;
     int x_qshift;
+    int x_xmode;                    /* "xfademode 1": jump acts as xfade */
     int x_skip;                     /* skip silent moving taps (1; "skip 0": a test switch) */
     int x_check;                    /* blocks still to compare */
     int x_stats;                    /* blocks still to count ("stats") */
@@ -132,7 +141,7 @@ static void tapmatrix_freebuf(t_tapmatrix *x)
     x->x_oring = 0;
     if (x->x_qring) freebytes(x->x_qring, x->x_ins * (x->x_mir + x->x_len) * sizeof(int16_t));
     if (x->x_qmem) fastfree(x->x_qmem, 2 * x->x_n * sizeof(int16_t) + 32);
-    if (x->x_mvmem) fastfree(x->x_mvmem, x->x_ins * sizeof(t_mvtap) + 16);
+    if (x->x_mvmem) fastfree(x->x_mvmem, 2 * x->x_ins * sizeof(t_mvtap) + 16);
     x->x_mvmem = 0; x->x_mv = 0;
     if (x->x_fcheck) freebytes(x->x_fcheck, x->x_n * sizeof(t_sample));
     x->x_ring = 0; x->x_qring = 0; x->x_qmem = 0; x->x_qout = 0; x->x_fcheck = 0;
@@ -145,7 +154,7 @@ static void tapmatrix_allocq(t_tapmatrix *x)
     x->x_qmem = fastmem(2 * x->x_n * sizeof(int16_t) + 32);
     x->x_qout = (int16_t *)(((uintptr_t)x->x_qmem + 15) & ~(uintptr_t)15);
     x->x_qout2 = x->x_qout + ((x->x_n + 7) & ~7);
-    x->x_mvmem = fastmem(x->x_ins * sizeof(t_mvtap) + 16);
+    x->x_mvmem = fastmem(2 * x->x_ins * sizeof(t_mvtap) + 16);
     x->x_mv = (t_mvtap *)(((uintptr_t)x->x_mvmem + 15) & ~(uintptr_t)15);
     x->x_fcheck = (t_sample *)getbytes(x->x_n * sizeof(t_sample));
 }
@@ -168,7 +177,7 @@ static void tapmatrix_alloc(t_tapmatrix *x, int n, t_float sr)
     x->x_mask = len - 1;
     x->x_mir = n + 3 + (x->x_os ? 2 * TAPMATRIX_OS_K : 0);    /* + the halfband's history */
     x->x_w = 0;
-    for (int i = 0; i < x->x_ins * x->x_outs; i++) x->x_tap[i].q.mv = 0;
+    for (int i = 0; i < x->x_ins * x->x_outs; i++) x->x_tap[i].q.mv = 0, x->x_gh ? x->x_gh[i].q.mv = 0 : 0;
     x->x_ring = (t_sample *)getbytes(x->x_ins * (x->x_mir + len) * sizeof(t_sample));
     if (x->x_os) x->x_oring = (t_sample *)getbytes(x->x_ins * (x->x_mir + len) * sizeof(t_sample));
     tapmatrix_allocq(x);
@@ -178,6 +187,11 @@ static void tapmatrix_alloc(t_tapmatrix *x, int n, t_float sr)
         t->d = clampd(x, t->d), t->dto = clampd(x, t->dto), t->dfrom = clampd(x, t->dfrom);
         t->pd = clampd(x, t->pd);
         t->hvalid = 0;
+        if (x->x_gh) {
+            t = &x->x_gh[i];
+            t->d = clampd(x, t->d), t->dto = clampd(x, t->dto), t->dfrom = clampd(x, t->dfrom);
+            t->hvalid = 0;
+        }
     }
 }
 
@@ -286,8 +300,14 @@ static void tapmatrix_rowl(t_tapmatrix *x, t_symbol *s, int argc, t_atom *argv)
    point, fade in over xfade. The cells outside first-out .. keep their
    targets. Rows and jumps for this input during the fade-out only change the
    targets after the dip. */
+static void tapmatrix_xfade(t_tapmatrix *x, t_symbol *s, int argc, t_atom *argv);
+
 static void tapmatrix_jump(t_tapmatrix *x, t_symbol *s, int argc, t_atom *argv)
 {
+    if (x->x_xmode) {
+        tapmatrix_xfade(x, s, argc, argv);
+        return;
+    }
     const int in = atom_getfloatarg(0, argc, argv), first = atom_getfloatarg(4, argc, argv);
     const int xb = ms2blocks(x, atom_getfloatarg(1, argc, argv));
     const int ins = x->x_ins;
@@ -317,6 +337,52 @@ static void tapmatrix_jump(t_tapmatrix *x, t_symbol *s, int argc, t_atom *argv)
     }
 }
 
+/* xfade <in> <xfade-ms> <delay-array> <gain-array> [first-out]: crossfade of the
+   row to new delays and gains, without a dip: every cell's old tap goes on
+   at its delay and fades out over xfade, while a new tap with the new delay
+   fades in (both are read at the same time: the sum of the two is the
+   crossfade). Cells silent before and after are just set. A second xfade of a
+   cell while its first one still fades replaces the first one's old tap.
+   During a jump's dip it only changes the targets after the dip. */
+static void tapmatrix_xfade(t_tapmatrix *x, t_symbol *s, int argc, t_atom *argv)
+{
+    const int in = atom_getfloatarg(0, argc, argv), first = atom_getfloatarg(4, argc, argv);
+    const int xb = ms2blocks(x, atom_getfloatarg(1, argc, argv));
+    const int ins = x->x_ins;
+    t_word *dv, *gv;
+    int nd, ng;
+    (void)s;
+    if (bad_in(x, in) || first < 0 || argc < 4 || !getarray(x, atom_getsymbolarg(2, argc, argv), &dv, &nd) ||
+        !getarray(x, atom_getsymbolarg(3, argc, argv), &gv, &ng)) return;
+    const int n = x->x_outs - first < nd ? x->x_outs - first : nd;
+    if (xb >= 1 && !x->x_gh && !x->x_jleft[in])
+        x->x_gh = (t_tap *)getbytes(ins * x->x_outs * sizeof(t_tap));
+    for (int k = 0; k < n && k < ng; k++) {
+        const int o = first + k;
+        const t_sample d = ms2d(x, dv[k].w_float), g = gv[k].w_float;
+        t_tap *t = &x->x_tap[o * ins + in];
+        if (x->x_jleft[in]) {
+            t->pd = d, t->pg = g;
+            continue;
+        }
+        if (xb < 1 || !x->x_gh || (t->g == 0 && !t->left && g == 0)) {
+            tap_set(t, d, g, 0);
+            if (x->x_gh) x->x_gh[o * ins + in].g = 0, x->x_gh[o * ins + in].left = 0;
+            continue;
+        }
+        t_tap *h = &x->x_gh[o * ins + in];
+        if (t->g != 0) {                    /* the old tap fades out where it is */
+            *h = *t;
+            h->q.mv = 0;
+            tap_set(h, h->d, 0, xb);
+        } else if (!t->left) h->g = 0, h->left = 0;
+        /* else: t only just started to fade in (a second xfade in the same block): silent, so the ghost
+           of the earlier old tap keeps fading out untouched */
+        t->g = 0;                           /* the new one: at the new delay, from silence */
+        tap_set(t, d, g, xb);
+    }
+}
+
 /* get <in> <delay-array> <gain-array>: the row's current delays (ms) and gains */
 static void tapmatrix_get(t_tapmatrix *x, t_symbol *din, t_symbol *gin, t_floatarg fin)
 {
@@ -337,6 +403,12 @@ static void tapmatrix_ramp(t_tapmatrix *x, t_floatarg f)
     x->x_rampms = f < 0 ? 0 : f;
 }
 
+/* xfademode 0/1: 1 = a jump is an xfade (two readers, no dip) */
+static void tapmatrix_xfademode(t_tapmatrix *x, t_floatarg f)
+{
+    x->x_xmode = f != 0;
+}
+
 /* clear [in]: all gains (or those of one input) to 0 at once */
 static void tapmatrix_clear(t_tapmatrix *x, t_symbol *s, int argc, t_atom *argv)
 {
@@ -346,6 +418,9 @@ static void tapmatrix_clear(t_tapmatrix *x, t_symbol *s, int argc, t_atom *argv)
     for (int i = 0; i < x->x_ins * x->x_outs; i++)
         if (!one || i % x->x_ins == in)
             x->x_tap[i].g = 0, x->x_tap[i].left = 0, x->x_tap[i].hvalid = 0;
+    if (x->x_gh)
+        for (int i = 0; i < x->x_ins * x->x_outs; i++)
+            if (!one || i % x->x_ins == in) x->x_gh[i].g = 0, x->x_gh[i].left = 0, x->x_gh[i].hvalid = 0;
     for (int c = 0; c < x->x_ins; c++)
         if (!one || c == in) x->x_jleft[c] = 0;
 }
@@ -363,7 +438,7 @@ static void tapmatrix_engine(t_tapmatrix *x, t_symbol *s)
         }
         x->x_fixed = 1;
         tapmatrix_allocq(x);
-        for (int i = 0; i < x->x_ins * x->x_outs; i++) x->x_tap[i].q.mv = 0;
+        for (int i = 0; i < x->x_ins * x->x_outs; i++) x->x_tap[i].q.mv = 0, x->x_gh ? x->x_gh[i].q.mv = 0 : 0;
     } else if (s == gensym("float")) {
         x->x_fixed = 0;
     } else pd_error(x, "tapmatrix~: engine float or fixed");
@@ -484,8 +559,9 @@ static t_int *tapmatrix_perform(t_int *w)
     for (int o = 0; o < outs; o++) {
         t_sample *y = out + o * n;
         int nq = 0, nm = 0;
-        for (int c = 0; c < ins; c++) {
-            t_tap *t = &x->x_tap[o * ins + c];
+        for (int c = 0; c < ins; c++)
+        for (int pass = 0; pass < 1 + (x->x_gh != 0); pass++) {  /* pass 1: the fading-out xfade tap */
+            t_tap *t = pass ? &x->x_gh[o * ins + c] : &x->x_tap[o * ins + c];
             const t_sample *r = x->x_ring + c * stride;
             if (t->left) {          /* moving: per sample */
                 /* this block's ends from the ramp's start, not by adding up */
@@ -692,8 +768,8 @@ static void *tapmatrix_new(t_symbol *s, int argc, t_atom *argv)
     x->x_tap = (t_tap *)getbytes(x->x_ins * x->x_outs * sizeof(t_tap));
     x->x_jleft = (int *)getbytes(x->x_ins * sizeof(int));
     x->x_jxb = (int *)getbytes(x->x_ins * sizeof(int));
-    x->x_qcoef = (int16_t *)getbytes(x->x_ins * 4 * sizeof(int16_t));
-    x->x_qsrc = (const int16_t **)getbytes(x->x_ins * sizeof(int16_t *));
+    x->x_qcoef = (int16_t *)getbytes(2 * x->x_ins * 4 * sizeof(int16_t));
+    x->x_qsrc = (const int16_t **)getbytes(2 * x->x_ins * sizeof(int16_t *));
     x->x_qshift = 15;
     x->x_skip = 1;
     x->x_clock = clock_new(x, (t_method)tapmatrix_report);
@@ -707,10 +783,11 @@ static void tapmatrix_free(t_tapmatrix *x)
 {
     tapmatrix_freebuf(x);
     freebytes(x->x_tap, x->x_ins * x->x_outs * sizeof(t_tap));
+    if (x->x_gh) freebytes(x->x_gh, x->x_ins * x->x_outs * sizeof(t_tap));
     freebytes(x->x_jleft, x->x_ins * sizeof(int));
     freebytes(x->x_jxb, x->x_ins * sizeof(int));
-    freebytes(x->x_qcoef, x->x_ins * 4 * sizeof(int16_t));
-    freebytes(x->x_qsrc, x->x_ins * sizeof(int16_t *));
+    freebytes(x->x_qcoef, 2 * x->x_ins * 4 * sizeof(int16_t));
+    freebytes(x->x_qsrc, 2 * x->x_ins * sizeof(int16_t *));
     clock_free(x->x_clock);
     clock_free(x->x_sclock);
 }
@@ -727,6 +804,8 @@ void tapmatrix_tilde_setup(void)
     class_addmethod(tapmatrix_class, (t_method)tapmatrix_row, gensym("row"), A_GIMME, 0);
     class_addmethod(tapmatrix_class, (t_method)tapmatrix_rowl, gensym("rowl"), A_GIMME, 0);
     class_addmethod(tapmatrix_class, (t_method)tapmatrix_jump, gensym("jump"), A_GIMME, 0);
+    class_addmethod(tapmatrix_class, (t_method)tapmatrix_xfade, gensym("xfade"), A_GIMME, 0);
+    class_addmethod(tapmatrix_class, (t_method)tapmatrix_xfademode, gensym("xfademode"), A_FLOAT, 0);
     class_addmethod(tapmatrix_class, (t_method)tapmatrix_get, gensym("get"), A_FLOAT, A_SYMBOL, A_SYMBOL, 0);
     class_addmethod(tapmatrix_class, (t_method)tapmatrix_ramp, gensym("ramp"), A_FLOAT, 0);
     class_addmethod(tapmatrix_class, (t_method)tapmatrix_clear, gensym("clear"), A_GIMME, 0);
