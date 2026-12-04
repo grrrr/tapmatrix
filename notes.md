@@ -20,7 +20,7 @@
 - **8 × 32 with all taps moving** uses ~1000 µs of the 1333 µs block. With the board's other audio work that leaves no headroom. Per block: moving kernel ~183k cycles, C prep ~133k, inputs ~19k. The prep loop is about 35 instructions per 8 samples per tap. Merging it into the kernel is the next step.
 - **Static taps on x86.** `fir4` adds each tap into the output buffer, so the buffer is read and written once per tap; summing all taps of an output in registers (as the PIE kernel does) would save that.
 - **Double precision.** A Pd64 build computes in `double` with the scalar kernels. SIMD for double exists on x86 (AVX2: 4 lanes) and arm64 (NEON: 2 lanes), not on armv7; not written yet (half the lanes of float, so at most half the gain).
-- **Other architectures.** The float engine runs everywhere. The `fixed` C kernels are integer only: the natural choice for the ESP32-C3 (no FPU); not enabled or measured there. On the ESP32-S3, its `ee.*` SIMD would replace PIE (not ported).
+- **Other architectures.** The float engine runs everywhere. The `fixed` C kernels are integer only: the natural choice for the ESP32-C3 (no FPU); not enabled or measured there. On the ESP32-S3 (Xtensa), its `ee.*` SIMD (128-bit, with an accumulator) would replace PIE: a separate port of the two kernels in `arch/fixed_pie.S`, wanted, not started. The ESP32-S31 (RISC-V, SIMD on one core only) reportedly has a PIE subset (unofficial source: check its technical reference manual for QACC, `vmulas`, `srcmb`, `vldbc`, `vcmp`); the kernels would have to run on that core.
 - **Fixed-point quality.** ~75 dB (16-bit data). Q31 data (two 16-bit passes) would double the kernels' share.
 - **The WFS prefilter** (`biquad~` ×4, `lop~` per source, ~20 µs per source) stays in Pd objects.
 

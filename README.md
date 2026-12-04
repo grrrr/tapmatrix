@@ -83,7 +83,7 @@ Per block of n samples:
 | `arch/neon.h` | the same with NEON (armv7, arm64), single precision, 4 lanes; explains the moving kernel |
 | `arch/avx2.h` | the same with AVX2 + FMA (x86), single precision, 8 lanes, chosen at run time |
 | `arch/fixed.h` | the `fixed` engine: its data layout, the C kernels (hosts), the declarations of the PIE kernels, a moving tap's preparation |
-| `arch/fixed_pie.S` | the PIE kernels (ESP32-P4), with a guide to the PIE instructions they use |
+| `arch/fixed_pie.S` | the PIE kernels (ESP32-P4), with a guide to the PIE instructions they use. Not for the ESP32-S3 (Xtensa, its `ee.*` SIMD is a different instruction set; a separate port would be needed). The ESP32-S31 (RISC-V, 128-bit SIMD on one of its two cores) reportedly has a PIE subset, so the kernels may fit; not tested, and the PIE encoding differs between chip versions (see notes.md) |
 | `tapmatrix~.pd`, `tapmatrix.*~.pd` | the abstraction fallback |
 
 The kernels are `static` functions in headers, so the build stays one translation unit. A new SIMD architecture is one more header like `arch/neon.h`, included in `tapmatrix~.c` and called where the NEON kernels are. The PIE kernels are assembly (no intrinsics for PIE in GCC); `arch/fixed.h` has the same arithmetic in C, which runs on hosts as the `fixed` engine's reference.
