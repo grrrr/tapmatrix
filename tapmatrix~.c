@@ -665,7 +665,11 @@ static void *tapmatrix_new(t_symbol *s, int argc, t_atom *argv)
 {
     t_tapmatrix *x = (t_tapmatrix *)pd_new(tapmatrix_class);
     (void)s;
-    /* flags first: -float (the default) or -fixed; -oversample */
+    int fixed_by_default = 0;
+#ifdef TAPMATRIX_DEFAULT_FIXED  /* e.g. the ESP32-P4 build: -fixed is the default, -float switches back */
+    if (TAPMATRIX_FIXED) x->x_fixed = fixed_by_default = 1;
+#endif
+    /* flags first: -float (the default; with TAPMATRIX_DEFAULT_FIXED -fixed) or the other; -oversample */
     while (argc && argv->a_type == A_SYMBOL && argv->a_w.w_symbol->s_name[0] == '-') {
         const t_symbol *f = argv->a_w.w_symbol;
         if (f == gensym("-fixed")) {
@@ -677,7 +681,7 @@ static void *tapmatrix_new(t_symbol *s, int argc, t_atom *argv)
         argc--, argv++;
     }
     if (x->x_os && x->x_fixed) {
-        pd_error(x, "tapmatrix~: -oversample: float engine only");
+        if (!fixed_by_default) pd_error(x, "tapmatrix~: -oversample: float engine only");
         x->x_fixed = 0;
     }
     x->x_ins = atom_getfloatarg(0, argc, argv);
