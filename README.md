@@ -25,7 +25,7 @@ For double-precision Pd (Pd64) add `floatsize=64 extension=<system>-<cpu>-64.<ex
 
 ### Fallback without the binary
 
-`tapmatrix~.pd` is an abstraction with the same arguments, inlets, outlets and messages (`tap`, `row`, `rowl`, `jump`, `get`, `ramp`, `clear`; not the flags, `engine`, `check`, `stats`, `fixedshift`, `skip`), built from vanilla objects: per cell `delread4~`, two `line~` and `*~` (helpers `tapmatrix.in~`, `tapmatrix.out~`, `tapmatrix.tap~`).
+`tapmatrix~.pd` is an abstraction with the same arguments, inlets, outlets and messages (`tap`, `row`, `rowl`, `jump`, `xfade`, `xfademode`, `get`, `ramp`, `clear`; not the flags, `engine`, `check`, `stats`, `fixedshift`, `skip`), built from vanilla objects: per cell `delread4~`, two `line~` and `*~` (helpers `tapmatrix.in~`, `tapmatrix.out~`, `tapmatrix.tap~`).
 It gives the same output as the external within float rounding, with the same latency, but costs several times as much.
 It is installed next to the binary: in one folder Pd tries the binary first, so the abstraction only runs where no binary loads (another platform, Pd64 without a 64-bit build).
 A patch that should prefer an installed binary over a fallback copy elsewhere on its path declares `[declare -stdlib tapmatrix~]`: Pd searches binaries and abstractions folder by folder, so an abstraction in the patch's folder would otherwise win.
@@ -44,8 +44,8 @@ A patch that should prefer an installed binary over a fallback copy elsewhere on
 | `tap <in> <out> <delay-ms> <gain> [ramp-ms]` | set a cell. Delay and gain ramp there over `ramp-ms` (default: `ramp`), counted in whole blocks. A silent tap (gain 0) jumps to its new delay and fades in. |
 | `row <in> <ramp-ms> <delay-array> <gain-array> [first-out]` | a whole row: the cells `in` → `first-out` … `outs`−1 from two Pd arrays (delays in ms, gains), read directly (no atoms). One message per input instead of one per cell. During a `jump` of that input it only sets the targets after the dip. |
 | `rowl <in> <ramp-ms> <delay> <gain> <delay> <gain> …` | the same from a list (outputs 0, 1, …) |
-| `xfademode 0/1` | 1: `jump` (and so every normal↔focused switch of wfs.mcvoice~) acts as `xfade`. Per instance, lost when the engine is rebuilt (`wfs.mcsystem~` sets 1 again after every build). Compiled external only. |
-| `xfade <in> <ms> <delay-array> <gain-array> [first-out]` | like `jump`, but a true crossfade: a second (ghost) reader keeps the old tap sounding at its old delay while it fades out over `ms`, the new tap fades in from silence in the same time, no dip. Allocates the ghost array on first use. The abstraction fallback `tapmatrix~.pd` has no second reader and does not know it. |
+| `xfademode 0/1` | 1: `jump` (and so every normal↔focused switch of wfs.mcvoice~) acts as `xfade`. Per instance, lost when the engine is rebuilt (`wfs.mcsystem~` sets 1 again after every build). The abstraction knows it too. |
+| `xfade <in> <ms> <delay-array> <gain-array> [first-out]` | like `jump`, but a true crossfade: a second (ghost) reader keeps the old tap sounding at its old delay while it fades out over `ms`, the new tap fades in from silence in the same time, no dip. Allocates the ghost array on first use. The abstraction fallback `tapmatrix~.pd` does it with a second `delread4~` per cell (ghost), started from the old tap's state of the previous block (so a second xfade during a fade differs from the external by < 0.1 % of the peak). |
 | `jump <in> <xfade-ms> <delay-array> <gain-array> [first-out]` | dip-and-jump of the row: all its gains fade to 0 over `xfade` (delays as they were), at the turning point the delays jump, the gains fade in over `xfade`. Block-exact, no timer outside. `row`/`jump` for the input during the fade-out replace the targets. Cells outside `first-out` … keep theirs. |
 | `get <in> <delay-array> <gain-array>` | the row's current delays (ms) and gains, also mid-ramp |
 | `ramp <ms>` | default ramp time for later `tap` messages |
