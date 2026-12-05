@@ -104,6 +104,48 @@ tapmatrix_fixed_sum:
     ret
     .size   tapmatrix_fixed_sum, . - tapmatrix_fixed_sum
 
+
+/* Kernel 1 with 2-point (linear) taps: only coef[4t+1], coef[4t+2] and x[i-1], x[i-2]
+   (half the loads and multiplies). Same arguments as tapmatrix_fixed_sum. */
+    .text
+    .align  4
+    .global tapmatrix_fixed_sum2
+    .type   tapmatrix_fixed_sum2, @function
+tapmatrix_fixed_sum2:
+    addi    sp, sp, -16
+    sw      s0, 0(sp)
+    UNALIGNED_ON
+    li      t4, -2
+    li      a6, 0
+.Lchunk2:
+    esp.zero.qacc
+    mv      t0, a0
+    addi    s0, a1, 2           // coef of k=1
+    mv      t2, a2
+.Ltap2:
+    lw      t3, 0(t0)
+    addi    t0, t0, 4
+    add     t3, t3, a6
+    addi    t3, t3, -2          // x[i-1]
+    esp.vldbc.16.ip     q0, s0, 2       // coef k=1 (s0 -> k=2)
+    esp.vld.128.xp      q1, t3, t4      // x[i-1], then one sample back
+    esp.vmulas.s16.qacc q0, q1
+    esp.vldbc.16.ip     q2, s0, 6       // coef k=2 (s0 -> next tap's k=1)
+    esp.vld.128.xp      q3, t3, t4      // x[i-2]
+    esp.vmulas.s16.qacc q2, q3
+    addi    t2, t2, -1
+    bnez    t2, .Ltap2
+    esp.srcmb.s16.qacc  q0, a5, 0
+    esp.vst.128.ip      q0, a3, 16
+    addi    a6, a6, 16
+    addi    a4, a4, -1
+    bnez    a4, .Lchunk2
+    UNALIGNED_OFF
+    lw      s0, 0(sp)
+    addi    sp, sp, 16
+    ret
+    .size   tapmatrix_fixed_sum2, . - tapmatrix_fixed_sum2
+
 /*
  * Kernel 2: the moving taps of one output
  * ---------------------------------------
@@ -144,6 +186,7 @@ tapmatrix_fixed_moving:
     addi    sp, sp, -16         // keep s0, s1 (callee-saved)
     sw      s0, 0(sp)
     sw      s1, 4(sp)
+    sw      a4, 8(sp)           // lin: linear interpolation (2 points)
     UNALIGNED_ON
     li      a4, 15
     esp.movx.w.sar  a4          // SAR = 15: vmul.s16 gives (a*b) >> 15
@@ -167,6 +210,8 @@ tapmatrix_fixed_moving:
     esp.vldbc.16.ip     q1, a5, 2       // q1 = 32767 (1) in all lanes
     esp.andq            q0, q0, q1      // q0 = q (drop the sign bit)
     esp.vsub.s16        q1, q1, q0      // q1 = u = 1 - q
+    lw      t0, 8(sp)
+    bnez    t0, .Lmv_lin        // linear: c = u, b = q, a = d = 0
     // --- P, Q and the 4 coefficients
     esp.vmul.s16        q2, q0, q1      // q2 = P = q*u
     esp.vmul.s16        q3, q2, q0      // q3 = Q = P*q
@@ -182,6 +227,7 @@ tapmatrix_fixed_moving:
     esp.vadd.s16        q7, q2, q2      //      2P
     esp.vsub.s16        q7, q7, q3      //      2P - Q
     esp.vmul.s16        q7, q7, q5      // q7 = d = -(2P - Q)/6
+.Lmv_gain:
     // --- times the gain ramp: g = g0[c] + rg[i]
     add     a4, s0, t2
     addi    a4, a4, 32
@@ -200,6 +246,8 @@ tapmatrix_fixed_moving:
     add     t1, s0, t2
     lh      t1, 64(t1)          //     t1 = mode[c]
     beqz    t1, .Lmv_masked     //     0: some lanes step within the chunk
+    lw      t0, 8(sp)
+    bnez    t0, .Lmv_fastlin
     // --- fast path: all lanes use the same 4 points (mode 1: 0..3, 2: 1..4)
     addi    t1, t1, -1          //     mode 1 -> start at point 0, 2 -> point 1
     slli    t1, t1, 1
@@ -213,6 +261,21 @@ tapmatrix_fixed_moving:
     esp.vld.128.xp      q0, t3, t4
     esp.vmulas.s16.qacc q4, q0          // QACC += a * point 3
     j       .Lmv_next
+.Lmv_fastlin:                   // linear, no step: points 1 and 2 only (c, b)
+    addi    t1, t1, -1
+    slli    t1, t1, 1
+    add     t3, t3, t1
+    addi    t3, t3, 2           // point 1
+    esp.vld.128.xp      q0, t3, t4
+    esp.vmulas.s16.qacc q1, q0          // c * point 1
+    esp.vld.128.xp      q0, t3, t4
+    esp.vmulas.s16.qacc q6, q0          // b * point 2
+    j       .Lmv_next
+.Lmv_lin:
+    esp.vsub.s16        q4, q4, q4      // a = 0 (q4 - q4)
+    esp.vadd.s16        q6, q0, q4      // b = q
+    esp.vsub.s16        q7, q4, q4      // d = 0 (q1 = u = c already)
+    j       .Lmv_gain
 .Lmv_masked:
     // --- masked path: lanes in L use window points 0..3, the others (H) 1..4.
     //     Each of the 5 window points gets the coefficient of the lanes that

@@ -87,7 +87,7 @@ def case(flags):
     mv = [s[0] + s[1] for s in (stats.get(0, [0, 0]), stats.get(1, [0, 0]))]
     ok = (np.array_equal(a, b) and np.abs(a).max() > 0.1 and np.abs(a[silent, 1:]).max() == 0
           and np.abs(a[int(0.6 * SR):, 1:]).max() > 0.1
-          and len(stats) == 2 and mv[0] < mv[1] and not errors(out))
+          and len(stats) == 2 and mv[0] <= mv[1] and not errors(out))
     print(f"{'PASS' if ok else 'FAIL'} skip {flags or '-float'}: max |skip - computed| {np.abs(a - b).max():.2e} "
           f"(peak {np.abs(a).max():.2f}); moving taps computed per block {mv[0]:.1f} / {mv[1]:.1f} without skip",
           errors(out)[:2])

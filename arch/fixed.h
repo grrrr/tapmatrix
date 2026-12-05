@@ -47,8 +47,11 @@ _Static_assert(sizeof(void *) != 4 || sizeof(t_mvtap) == 112, "t_mvtap: fixed_pi
    i = 0 .. 8*nchunks-1, the accumulator shifted by `shift` */
 void tapmatrix_fixed_sum(const int16_t *const *src, const int16_t *coef, int ntaps,
                        int16_t *out, int nchunks, int shift);
-/* moving taps, n = 8*nchunks samples (<= 64) */
-void tapmatrix_fixed_moving(const t_mvtap *taps, int ntaps, int16_t *out, int nchunks);
+/* the same with 2-point (linear) taps: only coef[4t+1], coef[4t+2] (x[i-1], x[i-2]) count */
+void tapmatrix_fixed_sum2(const int16_t *const *src, const int16_t *coef, int ntaps,
+                        int16_t *out, int nchunks, int shift);
+/* moving taps, n = 8*nchunks samples (<= 64); lin != 0: linear interpolation (2 points) */
+void tapmatrix_fixed_moving(const t_mvtap *taps, int ntaps, int16_t *out, int nchunks, int lin);
 
 #elif defined(ESP_PLATFORM)
 #define TAPMATRIX_PIE 0
@@ -71,7 +74,12 @@ static void tapmatrix_fixed_sum(const int16_t *const *src, const int16_t *coef, 
         out[i] = sat16((int32_t)(acc >> shift));
     }
 }
-static void tapmatrix_fixed_moving(const t_mvtap *taps, int ntaps, int16_t *out, int nchunks)
+static void tapmatrix_fixed_sum2(const int16_t *const *src, const int16_t *coef, int ntaps,
+                               int16_t *out, int nchunks, int shift)
+{
+    tapmatrix_fixed_sum(src, coef, ntaps, out, nchunks, shift);   /* the other two coefficients are 0 */
+}
+static void tapmatrix_fixed_moving(const t_mvtap *taps, int ntaps, int16_t *out, int nchunks, int lin)
 {
     for (int c = 0; c < nchunks; c++)
         for (int i = 0; i < 8; i++) {
@@ -85,6 +93,7 @@ static void tapmatrix_fixed_moving(const t_mvtap *taps, int ntaps, int16_t *out,
                 int16_t hb = sat16(q + Qh), hc = sat16(sat16(u + Ph) - Qh);
                 int16_t ha = vmul(sat16(P + Q), -5461), hd = vmul(sat16(sat16(P + P) - Q), -5461);
                 const int16_t g = sat16(m->g0[c] + m->rg[i]);
+                if (lin) { hb = q; hc = u; ha = hd = 0; }
                 ha = vmul(ha, g); hb = vmul(hb, g); hc = vmul(hc, g); hd = vmul(hd, g);
                 const int16_t L = m->mode[c] ? (m->mode[c] == 1 ? -1 : 0) : (tt < 0 ? -1 : 0);
                 const int16_t cs[5] = { hd & L, (hc & L) | (hd & ~L), (hb & L) | (hc & ~L),
