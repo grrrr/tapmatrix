@@ -380,7 +380,8 @@ static void tapmatrix_xfade(t_tapmatrix *x, t_symbol *s, int argc, t_atom *argv)
         }
         if (xb < 1 || !x->x_gh || (t->g == 0 && !t->left && g == 0)) {
             tap_set(x, t, d, g, 0);
-            if (x->x_gh) x->x_gh[o * ins + in].g = 0, x->x_gh[o * ins + in].left = 0;
+            /* a ghost still fading out (a silent cell has no ramp now) keeps fading; without fade: gone */
+            if (x->x_gh && xb < 1) x->x_gh[o * ins + in].g = 0, x->x_gh[o * ins + in].left = 0;
             continue;
         }
         t_tap *h = &x->x_gh[o * ins + in];
@@ -388,9 +389,9 @@ static void tapmatrix_xfade(t_tapmatrix *x, t_symbol *s, int argc, t_atom *argv)
             *h = *t;
             h->q.mv = 0;
             tap_set(x, h, h->d, 0, xb);
-        } else if (!t->left) h->g = 0, h->left = 0;
-        /* else: t only just started to fade in (a second xfade in the same block): silent, so the ghost
-           of the earlier old tap keeps fading out untouched */
+        }
+        /* else: t is silent (just started to fade in, or silent to silent): the ghost of the earlier
+           old tap keeps fading out untouched */
         t->g = 0;                           /* the new one: at the new delay, from silence */
         tap_set(x, t, d, g, xb);
     }

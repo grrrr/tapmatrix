@@ -1,7 +1,7 @@
 # tapmatrix~: a matrix of fractional delays for Pd
 
 `[tapmatrix~ [-float|-fixed] [-oversample] <ins> <outs> <maxdelay-ms> [ramp-ms]]` takes one multichannel signal with `<ins>` channels and gives one with `<outs>` channels. Every input → output cell is a tap with its own delay and gain. Each output is the sum of its taps.
-Delays are read with Pd's 4-point interpolation, the same as `delread4~`. The message `interp 2` switches to linear interpolation (2 points: cheaper, duller highs), `interp 4` back; it works in all engines (fixed, and float scalar/NEON/AVX2, static and moving taps) except `-oversample`, which always interpolates 4 points on the 2x line.
+Delays are read with Pd's 4-point interpolation, the same as `delread4~`. The message `interp 2` switches to linear interpolation (2 points: cheaper, duller highs), `interp 4` back; it works in all engines (fixed, and float scalar/NEON/AVX2, static and moving taps) except `-oversample`, which always interpolates 4 points on the 2x line. The abstraction fallback understands `interp` too (linear: two `delread4~` at whole-sample delays, weighted by the fraction).
 
 What it is for: Wave Field Synthesis (sources × speakers), multi-tap delays, delay-based panning, matrix mixing with delays.
 It replaces, per cell, the chain `delwrite~` → `line~` → `delread4~` → `line~` → `*~` → `+~`: in float 2.5× faster than that chain, and more accurate while delays ramp.

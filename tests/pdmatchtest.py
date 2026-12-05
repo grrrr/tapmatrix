@@ -44,6 +44,9 @@ SCENARIOS = {
     "xfade twice": [(10, "; d 0 5 9 3; g 0 0.5 0.8 0.6; ctl row 0 0 d g"),
                     (100, "; dx 0 7 7 7; gx 0 0.3 0.3 0.3; ctl xfade 0 20 dx gx; "
                           "d2 0 21.5 3.25 3; g2 0 0.9 0 0.2; ctl xfade 0 20 d2 g2")],
+    "interp 2": [(5, "; ctl interp 2"), (10, "; d 0 5.3 9.7 3.25; g 0 0.5 0.8 0.6; ctl row 0 0 d g"),
+                 (80, "; d2 0 21.5 3.6 4.75; g2 0 0.9 0.3 0.2; ctl row 0 40 d2 g2"),
+                 (160, "; ctl interp 4"), (180, "; ctl row 0 40 d g")],
     "first-out": [(10, "; d 0 5 9 3; g 0 0.5 0.8 0.6; ctl row 0 0 d g"),
                   (100, "; d2 0 21.5 3.25 3; g2 0 0.9 0 0.2; ctl xfade 0 20 d2 g2 1"),
                   (150, "; ctl jump 0 20 d g 2")],

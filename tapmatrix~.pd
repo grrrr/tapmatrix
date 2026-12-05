@@ -1,10 +1,10 @@
 #N canvas 93 112 638 447 12;
-#X text 10 10 tapmatrix~ <ins> <outs> <maxdelay-ms> [ramp-ms] -- the abstraction fallback of the tapmatrix~ external: same messages \, same multichannel in/out (Pd loads the external first when it is installed). Per cell delread4~ \, two line~ \, *~: slower than the external., f 72;
-#X text 10 85 messages: tap \, row \, rowl \, jump \, xfade \, xfademode \, get \, ramp \, clear [in] (see the subpatches). Not here: flags \, engine \, check \, stats \, fixedshift., f 72;
+#X text 10 10 tapmatrix~ <ins> <outs> <maxdelay-ms> [ramp-ms] -- the abstraction fallback of the tapmatrix~ external: same messages \, same multichannel in/out (Pd loads the external first when it is installed). Per cell delread4~ (two for interp 2) \, two line~ \, *~: slower than the external., f 72;
+#X text 10 85 messages: tap \, row \, rowl \, jump \, xfade \, xfademode \, interp 2|4 \, get \, ramp \, clear [in] (see the subpatches). Not here: flags \, engine \, check \, stats \, fixedshift., f 72;
 #X obj 10 128 inlet~;
 #X obj 10 161 clone -d tapmatrix.in~ \$1 \$0 \$3;
 #X text 250 161 delay lines;
-#X obj 10 224 route tap row rowl jump get ramp clear xfade xfademode, f 78;
+#X obj 10 224 route tap row rowl jump get ramp clear xfade xfademode interp, f 78;
 #N canvas 50 50 555 374 tap 0;
 #X text 10 10 tap <in> <out> <delay-ms> <gain> [ramp-ms]: the default ramp is appended \, the first 5 atoms used -> '<out> <in> set <d> <g> <ramp>'. Right inlet: ramp <ms> (default ramp)., f 72;
 #X obj 10 69 inlet;
@@ -362,6 +362,7 @@
 #X connect 17 0 13 0;
 #X restore 344 266 pd xfade;
 #X obj 504 266 s \$0-xfmode;
+#X obj 504 320 s \$0-interp;
 #X connect 2 0 3 0;
 #X connect 2 1 5 0;
 #X connect 3 0 13 1;
@@ -374,6 +375,7 @@
 #X connect 5 6 11 0;
 #X connect 5 7 18 0;
 #X connect 5 8 19 0;
+#X connect 5 9 20 0;
 #X connect 6 0 13 0;
 #X connect 7 0 13 0;
 #X connect 8 0 13 0;
