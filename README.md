@@ -1,7 +1,7 @@
 # tapmatrix~: a matrix of fractional delays for Pd
 
 `[tapmatrix~ [-float|-fixed] [-oversample] <ins> <outs> <maxdelay-ms> [ramp-ms]]` takes one multichannel signal with `<ins>` channels and gives one with `<outs>` channels. Every input → output cell is a tap with its own delay and gain. Each output is the sum of its taps.
-Delays are read with Pd's 4-point interpolation, the same as `delread4~`.
+Delays are read with Pd's 4-point interpolation, the same as `delread4~`. The message `interp 2` switches to linear interpolation (2 points: cheaper, duller highs), `interp 4` back; it works in all engines (fixed, and float scalar/NEON/AVX2, static and moving taps) except `-oversample`, which always interpolates 4 points on the 2x line.
 
 What it is for: Wave Field Synthesis (sources × speakers), multi-tap delays, delay-based panning, matrix mixing with delays.
 It replaces, per cell, the chain `delwrite~` → `line~` → `delread4~` → `line~` → `*~` → `+~`: in float 2.5× faster than that chain, and more accurate while delays ramp.
@@ -94,6 +94,8 @@ The kernels are `static` functions in headers, so the build stays one translatio
 and `rowl` must give bit-identical output to the same cells set by `tap`; `jump` is checked sample by sample
 against its model (a linear ramp as input, exact for the 4-point interpolation); `get` and `clear <in>`.
 `TM_PATH=<folder>` tests another `tapmatrix~`, e.g. the fallback alone (a folder with only the `.pd` files).
+
+`tests/interptest.py` (Pd batch): `interp 2` on static and moving taps, fixed engine against float engine (> 60 dB), and against the 4-point setting (must differ). The SIMD kernels `fir2`/`moving(lin)` are in `tests/kerneltest.c`.
 
 `tests/ostest.py` (Pd batch, like `msgtest.py`; the external only): `-oversample` against the plain interpolation, frequency responses and the delay of static taps, the level of a 15 kHz sine in a moving tap.
 

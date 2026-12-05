@@ -109,6 +109,20 @@ int main(void)
         fir4_neon(ring + a1, h, simd, N);
 #endif
         es = fmax(es, maxdiff(ref, simd, N, &ps));
+        /* the 2-point tap: h[0] = h[3] = 0 gives fir4's result */
+        {
+            t_sample h2[4] = { 0, h[1], h[2], 0 }, r4[N];
+            for (int i = 0; i < N; i++) ref[i] = simd[i] = r4[i] = (t_sample)urand(-1, 1);
+            fir4(ring + a1, h2, r4, N);
+            fir2(ring + a1, h2, ref, N);
+#if TAPMATRIX_AVX2
+            fir2_avx2(ring + a1, h2, simd, N);
+#elif TAPMATRIX_NEON
+            fir2_neon(ring + a1, h2, simd, N);
+#endif
+            es = fmax(es, maxdiff(r4, ref, N, &ps));
+            es = fmax(es, maxdiff(ref, simd, N, &ps));
+        }
         /* static on the 2x line: two rings (here: two parts of the same ring) */
         const int b0 = rand() % LEN, b1 = b0 + N > LEN ? b0 - LEN : b0;
         for (int i = 0; i < N; i++) ref[i] = simd[i] = (t_sample)urand(-1, 1);
@@ -121,18 +135,18 @@ int main(void)
         es = fmax(es, maxdiff(ref, simd, N, &ps));
         /* moving: the block's write position w, a delay that keeps the reads
            inside the ring's history, ramps up to the kernel's limit */
-        const int w = (rand() % (LEN / N)) * N;
+        const int w = (rand() % (LEN / N)) * N, lin = trial & 1;
         const double lim = TAPMATRIX_AVX2 ? 1.0 / 7 : 1.0 / 3;
         const double dd = trial % 10 == 0 ? 0 : trial % 10 == 1 ? lim * 0.999 : trial % 10 == 2 ? -lim * 0.999
             : urand(-lim, lim) * 0.999;
         const double d0 = urand(1 + fmax(0, -dd * N), LEN - 2 * N - 8);
         const t_sample g0 = (t_sample)urand(-1, 1), gd = (t_sample)urand(-0.02, 0.02);
         for (int i = 0; i < N; i++) ref[i] = simd[i] = 0;
-        moving(ring, LEN - 1, w, (t_sample)d0, (t_sample)dd, g0, gd, ref, N);
+        moving(ring, LEN - 1, w, (t_sample)d0, (t_sample)dd, g0, gd, ref, N, lin);
 #if TAPMATRIX_AVX2
-        moving_avx2(ring, LEN - 1, LEN, w, (t_sample)d0, (t_sample)dd, g0, gd, simd, N);
+        moving_avx2(ring, LEN - 1, LEN, w, (t_sample)d0, (t_sample)dd, g0, gd, simd, N, lin);
 #elif TAPMATRIX_NEON
-        moving_neon(ring, LEN - 1, LEN, w, (t_sample)d0, (t_sample)dd, g0, gd, simd, N);
+        moving_neon(ring, LEN - 1, LEN, w, (t_sample)d0, (t_sample)dd, g0, gd, simd, N, lin);
 #endif
         em = fmax(em, maxdiff(ref, simd, N, &pm));
         /* -oversample: a moving tap on the 2x line, half the |dd| limit */

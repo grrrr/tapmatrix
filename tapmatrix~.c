@@ -503,7 +503,8 @@ static void tapmatrix_fixedshift(t_tapmatrix *x, t_floatarg f)
 /* skip 0|1: skip the moving taps silent in a block (1, the default) or compute
    them anyway (0: the reference for tests/skiptest.py, and the cost without it) */
 /* interp 2|4: 2 = linear interpolation (cheaper, duller highs), 4 = Pd's 4-point (default);
-   can be switched while running; fixed engine and static taps of the float engine */
+   can be switched while running; all engines (fixed, float scalar/NEON/AVX2), static and moving
+   taps; not with -oversample (its 4 points are on the 2x line) */
 static void tapmatrix_interp(t_tapmatrix *x, t_floatarg f)
 {
     x->x_lin = f == 2;
@@ -637,7 +638,7 @@ static t_int *tapmatrix_perform(t_int *w)
                     c_prep += CYCLES() - cp;
                     if (!skip) {
                         n_mq++;
-                        if (x->x_check) moving(r + mir, mask, wpos, d0, dd, g0, gd, x->x_fcheck, n);
+                        if (x->x_check) moving(r + mir, mask, wpos, d0, dd, g0, gd, x->x_fcheck, n, x->x_lin);
                     }
                 } else if (silent) {
                     t->q.mv = 0;    /* as the float paths below: a fixed ramp starts anew */
@@ -659,15 +660,15 @@ static t_int *tapmatrix_perform(t_int *w)
                     t->q.mv = 0;
 #if TAPMATRIX_AVX2
                     if (tm_avx2 && !(n & 7) && tm_fabs(dd) < TMK(1.0 / 7))
-                        moving_avx2(r + mir, mask, len, wpos, d0, dd, g0, gd, y, n);
+                        moving_avx2(r + mir, mask, len, wpos, d0, dd, g0, gd, y, n, x->x_lin);
                     else
 #endif
 #if TAPMATRIX_NEON
                     if (!(n & 3) && tm_fabs(dd) < TMK(1.0 / 3))
-                        moving_neon(r + mir, mask, len, wpos, d0, dd, g0, gd, y, n);
+                        moving_neon(r + mir, mask, len, wpos, d0, dd, g0, gd, y, n, x->x_lin);
                     else
 #endif
-                    moving(r + mir, mask, wpos, d0, dd, g0, gd, y, n);
+                    moving(r + mir, mask, wpos, d0, dd, g0, gd, y, n, x->x_lin);
                     n_mf++;
                 }
                 continue;
@@ -720,15 +721,27 @@ static t_int *tapmatrix_perform(t_int *w)
                 n_stat++;
                 if (x->x_check) fir4(r + mir + a1, t->h, x->x_fcheck, n);
             } else {
+                if (x->x_lin) {     /* "interp 2": two points */
 #if TAPMATRIX_AVX2
-                if (tm_avx2 && !(n & 7)) fir4_avx2(r + mir + a1, t->h, y, n);
-                else
+                    if (tm_avx2 && !(n & 7)) fir2_avx2(r + mir + a1, t->h, y, n);
+                    else
 #endif
 #if TAPMATRIX_NEON
-                if (!(n & 3)) fir4_neon(r + mir + a1, t->h, y, n);
-                else
+                    if (!(n & 3)) fir2_neon(r + mir + a1, t->h, y, n);
+                    else
 #endif
-                fir4(r + mir + a1, t->h, y, n);
+                    fir2(r + mir + a1, t->h, y, n);
+                } else {
+#if TAPMATRIX_AVX2
+                    if (tm_avx2 && !(n & 7)) fir4_avx2(r + mir + a1, t->h, y, n);
+                    else
+#endif
+#if TAPMATRIX_NEON
+                    if (!(n & 3)) fir4_neon(r + mir + a1, t->h, y, n);
+                    else
+#endif
+                    fir4(r + mir + a1, t->h, y, n);
+                }
             }
         }
         if (ins <= 64) {

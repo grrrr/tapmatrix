@@ -2,7 +2,7 @@
  * 4 output samples per vector. The same results as fir4() and moving() in
  * scalar.h up to float rounding. Single precision only: with PD_FLOATSIZE=64
  * TAPMATRIX_NEON is 0 and the scalar kernels run.
- *   fir4_neon(), fir2x2_neon(), moving_neon()   n a multiple of 4; moving_neon: |dd| < 1/3
+ *   fir4_neon(), fir2_neon(), fir2x2_neon(), moving_neon()   n a multiple of 4; moving_neon: |dd| < 1/3
  *   moving_os_neon()                            -oversample; |dd| < 1/6
  *
  * How the moving kernel works (arch/avx2.h does the same with 8 lanes, the
@@ -57,6 +57,18 @@ static void fir4_neon(const float *x, const float h[4], float *out, int n)
     }
 }
 
+/* the 2-point static tap (scalar.h: fir2), 4 at a time: out[i] += h1 x[i-1] + h2 x[i-2] */
+static void fir2_neon(const float *x, const float h[4], float *out, int n)
+{
+    const float32x4_t h1 = vdupq_n_f32(h[1]), h2 = vdupq_n_f32(h[2]);
+    for (int i = 0; i < n; i += 4) {
+        float32x4_t acc = vld1q_f32(out + i);
+        acc = vmlaq_f32(acc, h1, vld1q_f32(x + i - 1));
+        acc = vmlaq_f32(acc, h2, vld1q_f32(x + i - 2));
+        vst1q_f32(out + i, acc);
+    }
+}
+
 /* a static tap on the 2x-oversampled line (scalar.h: fir2x2), 4 at a time:
    out[i] += h0 p[i] + h1 q[i] + h2 p[i-1] + h3 q[i-1]. The tap's 4 points
    alternate between the two rings: p has the newest (a) and the third (c),
@@ -81,7 +93,7 @@ static void fir2x2_neon(const float *p, const float *q, const float h[4], float 
    sample (|dd| < 1/3). ring: logical 0 of the ring (the mirror in front of it),
    len its length, w the write position of the block. */
 static void moving_neon(const float *ring, int mask, int len, int w, float d0, float dd,
-                        float g0, float gd, float *out, int n)
+                        float g0, float gd, float *out, int n, int lin)
 {
     /* --- once per block ---
        The read position of output sample 0, t = w - d0, as a 32.32 number
@@ -127,6 +139,12 @@ static void moving_neon(const float *ring, int mask, int len, int w, float d0, f
         /* fp: the fraction past c (24 bits, exact in float), frac = 1 - fp: past b */
         const float32x4_t fp = vmulq_f32(vcvtq_f32_u32(vshrq_n_u32(f, 8)), tofrac);
         const float32x4_t frac = vsubq_f32(one, fp), cb = vsubq_f32(c, b);
+        if (lin) {                          /* "interp 2": y = b + frac cb */
+            const float32x4_t yl = vmlaq_f32(b, frac, cb);
+            const float32x4_t gl_ = vaddq_f32(vdupq_n_f32(g), rg);
+            vst1q_f32(out + i, vmlaq_f32(vld1q_f32(out + i), yl, gl_));
+            continue;
+        }
         /* y = b + frac*(cb - (1/6) fp ((d - a - 3cb) frac + (d + 2a - 3b))), as delread4~,
            evaluated from the inside out: */
         float32x4_t t1 = vmlaq_f32(vsubq_f32(d, a), vnegq_f32(three), cb);  /* d - a - 3cb */

@@ -3,7 +3,8 @@
  * rounding and fall back to these.
  *   coeffs()   4-point coefficients of delread4~, times a gain
  *   fir4()     a static tap: a 4-tap FIR added into the output
- *   moving()   a moving tap: delay and gain ramp per sample
+ *   fir2()     the same with 2 points ("interp 2")
+ *   moving()   a moving tap: delay and gain ramp per sample (lin: 2 points)
  */
 #ifndef TAPMATRIX_SCALAR_H
 #define TAPMATRIX_SCALAR_H
@@ -42,6 +43,15 @@ static inline void fir4(const t_sample *x, const t_sample h[4], t_sample *out, i
         out[i] += h0 * x[i] + h1 * x[i - 1] + h2 * x[i - 2] + h3 * x[i - 3];
 }
 
+/* one static tap with 2-point (linear) interpolation, "interp 2": out[i] += h1 x[i-1] + h2 x[i-2]
+   (h[0] = h[3] = 0 in fir4) */
+static inline void fir2(const t_sample *x, const t_sample h[4], t_sample *out, int n)
+{
+    const t_sample h1 = h[1], h2 = h[2];
+    for (int i = 0; i < n; i++)
+        out[i] += h1 * x[i - 1] + h2 * x[i - 2];
+}
+
 /* x samples -> 32.32 fixed point; a float splits exactly into two halves */
 static inline int64_t fix32(t_sample x)
 {
@@ -67,7 +77,7 @@ static inline t_sample fracpos(uint64_t T)
    The read position t = w + i - d is a 32.32 integer: between x[j] (older)
    and x[j+1] */
 static void moving(const t_sample *ring, int mask, int w, t_sample d0, t_sample dd, t_sample g0,
-                   t_sample gd, t_sample *out, int n)
+                   t_sample gd, t_sample *out, int n, int lin)
 {
     uint64_t T = ((uint64_t)(uint32_t)w << 32) - (uint64_t)fix32(d0);
     const uint64_t inc = (1ull << 32) - (uint64_t)fix32(dd);
@@ -75,8 +85,12 @@ static void moving(const t_sample *ring, int mask, int w, t_sample d0, t_sample 
     for (int i = 0; i < n; i++, T += inc, g += gd) {
         const int j = (int)(uint32_t)(T >> 32);
         const t_sample fp = fracpos(T), frac = 1 - fp;
-        const t_sample c = ring[j & mask], b = ring[(j + 1) & mask],
-            a = ring[(j + 2) & mask], d = ring[(j - 1) & mask], cb = c - b;
+        const t_sample c = ring[j & mask], b = ring[(j + 1) & mask], cb = c - b;
+        if (lin) {                  /* "interp 2": linear between b and c */
+            out[i] += g * (b + frac * cb);
+            continue;
+        }
+        const t_sample a = ring[(j + 2) & mask], d = ring[(j - 1) & mask];
         out[i] += g * (b + frac * (cb - TMK(1.0 / 6) * fp * ((d - a - 3 * cb) * frac + (d + 2 * a - 3 * b))));
     }
 }

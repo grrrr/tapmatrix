@@ -2,7 +2,7 @@
  * samples per vector. The same results as fir4() and moving() in scalar.h up
  * to float rounding (FMA rounds once where the scalar code rounds twice).
  * Single precision only: with PD_FLOATSIZE=64 TAPMATRIX_AVX2 is 0.
- *   fir4_avx2(), fir2x2_avx2(), moving_avx2()   n a multiple of 8; moving_avx2: |dd| < 1/7
+ *   fir4_avx2(), fir2_avx2(), fir2x2_avx2(), moving_avx2()   n a multiple of 8; moving_avx2: |dd| < 1/7
  *   halfband_avx2(), moving_os_avx2()           -oversample; moving_os_avx2: |dd| < 1/14
  *   tm_avx2                      1 if the CPU has AVX2 and FMA (tm_avx2_init())
  *
@@ -133,6 +133,18 @@ TM_AVX2 static void fir4_avx2(const float *x, const float h[4], float *out, int 
     }
 }
 
+/* the 2-point static tap (scalar.h: fir2), 8 at a time: out[i] += h1 x[i-1] + h2 x[i-2] */
+TM_AVX2 static void fir2_avx2(const float *x, const float h[4], float *out, int n)
+{
+    const __m256 h1 = _mm256_set1_ps(h[1]), h2 = _mm256_set1_ps(h[2]);
+    for (int i = 0; i < n; i += 8) {
+        __m256 acc = _mm256_loadu_ps(out + i);
+        acc = _mm256_fmadd_ps(h1, _mm256_loadu_ps(x + i - 1), acc);
+        acc = _mm256_fmadd_ps(h2, _mm256_loadu_ps(x + i - 2), acc);
+        _mm256_storeu_ps(out + i, acc);
+    }
+}
+
 /* a static tap on the 2x-oversampled line (scalar.h: fir2x2), 8 at a time:
    out[i] += h0 p[i] + h1 q[i] + h2 p[i-1] + h3 q[i-1]. The tap's 4 points
    alternate between the two rings: p has the newest (a) and the third (c),
@@ -163,7 +175,7 @@ TM_AVX2 static inline __m256i tm_cmpgt_u32(__m256i a, __m256i b)
    vector (see the top of this file). ring: logical 0 of the ring (the mirror
    in front of it), len its length, w the write position of the block. */
 TM_AVX2 static void moving_avx2(const float *ring, int mask, int len, int w, float d0, float dd,
-                                float g0, float gd, float *out, int n)
+                                float g0, float gd, float *out, int n, int lin)
 {
     /* --- once per block ---
        The read position of output sample 0, t = w - d0, as a 32.32 number
@@ -211,6 +223,12 @@ TM_AVX2 static void moving_avx2(const float *ring, int mask, int len, int w, flo
         /* fp: the fraction past c (24 bits, exact in float), frac = 1 - fp: past b */
         const __m256 fp = _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_srli_epi32(f, 8)), tofrac);
         const __m256 frac = _mm256_sub_ps(one, fp), cb = _mm256_sub_ps(c, b);
+        if (lin) {                          /* "interp 2": y = b + frac cb */
+            const __m256 yl = _mm256_fmadd_ps(frac, cb, b);
+            const __m256 gl_ = _mm256_add_ps(_mm256_set1_ps(g), rg);
+            _mm256_storeu_ps(out + i, _mm256_fmadd_ps(yl, gl_, _mm256_loadu_ps(out + i)));
+            continue;
+        }
         /* y = b + frac*(cb - (1/6) fp ((d - a - 3cb) frac + (d + 2a - 3b))), as delread4~,
            evaluated from the inside out: */
         const __m256 t1 = _mm256_fnmadd_ps(three, cb, _mm256_sub_ps(d, a));  /* d - a - 3cb */
