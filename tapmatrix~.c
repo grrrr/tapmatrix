@@ -219,9 +219,9 @@ static int ms2blocks(t_tapmatrix *x, t_float ms)
 static void tap_set(t_tapmatrix *x, t_tap *t, t_sample d, t_sample g, int blocks)
 {
     if (t->g != 0 || t->left || g != 0) {
-        long i = t - x->x_tap;
-        int gh = 0;
-        if (i < 0 || i >= (long)x->x_ins * x->x_outs) i = t - x->x_gh, gh = 1;
+        const uintptr_t tp = (uintptr_t)t, g0 = (uintptr_t)x->x_gh;   /* (not a pointer difference of two arrays: UB) */
+        const int gh = x->x_gh && tp >= g0 && tp < g0 + (size_t)x->x_ins * x->x_outs * sizeof(t_tap);
+        const long i = gh ? t - x->x_gh : t - x->x_tap;
         x->x_act[i / x->x_ins] = 1;
         if (x->x_ins <= 64) x->x_live[2 * (i / x->x_ins) + gh] |= (uint64_t)1 << (i % x->x_ins);
     } else blocks = 0;              /* silent to silent: no ramp to run through */
