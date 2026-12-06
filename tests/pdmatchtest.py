@@ -25,6 +25,11 @@ TOL = 1e-5  # |C - Pd| relative to the peak of the output
 # an xfade during a running fade: the abstraction takes the old tap's state from the previous block (snapshot~)
 TOL_SCENARIO = {"xfade": 2e-3}
 
+# a jump that changes nothing must not dip (C external and abstraction): same output as without the jump
+NODIP_SETUP = (10, "; d 0 5 9 3; g 0 0.5 0.8 0.6; ctl row 0 0 d g")
+NODIP_JUMP = (100, "; ctl jump 0 20 d g")
+
+
 SCENARIOS = {
     "tap": [(10, "; ctl tap 0 0 5 0.5; ctl tap 1 1 9 0.8 20; ctl tap 0 2 3.25 -0.5 0"),
             (60, "; ctl tap 0 0 12.5 0.25 20; ctl ramp 40; ctl tap 1 1 4 0.6")],
@@ -47,24 +52,22 @@ SCENARIOS = {
     "interp 2": [(5, "; ctl interp 2"), (10, "; d 0 5.3 9.7 3.25; g 0 0.5 0.8 0.6; ctl row 0 0 d g"),
                  (80, "; d2 0 21.5 3.6 4.75; g2 0 0.9 0.3 0.2; ctl row 0 40 d2 g2"),
                  (160, "; ctl interp 4"), (180, "; ctl row 0 40 d g")],
+    "jump unchanged then changed": [NODIP_SETUP, NODIP_JUMP,
+                                    (160, "; d2 0 5 9 3.5; g2 0 0.5 0.8 0.6; ctl jump 0 20 d2 g2"),
+                                    (260, "; ctl jump 0 20 d2 g2"), (300, "; dx 0 5 9 3.5; gx 0 0 0.8 0.6; ctl jump 0 20 dx gx 0")],
     "first-out": [(10, "; d 0 5 9 3; g 0 0.5 0.8 0.6; ctl row 0 0 d g"),
                   (100, "; d2 0 21.5 3.25 3; g2 0 0.9 0 0.2; ctl xfade 0 20 d2 g2 1"),
                   (150, "; ctl jump 0 20 d g 2")],
 }
 
 
-# a jump that changes nothing must not dip (C external; the abstraction still dips): same output as without the jump
-NODIP_SETUP = (10, "; d 0 5 9 3; g 0 0.5 0.8 0.6; ctl row 0 0 d g")
-NODIP_JUMP = (100, "; ctl jump 0 20 d g")
-
-
-def nodip_check():
+def nodip_check(label):
     xj, ej = m.build("nodip_j", [NODIP_SETUP, NODIP_JUMP], 4)
     xr, er = m.build("nodip_r", [NODIP_SETUP], 4)
     n = min(len(xj), len(xr))
     err = np.abs(xj[:n] - xr[:n]).max() / max(np.abs(xr).max(), 1e-9)
     good = err < 1e-9 and not ej and not er
-    print(f"{'PASS' if good else 'FAIL'} C: jump without change = no dip: {err:.1e}", (ej + er)[:2])
+    print(f"{'PASS' if good else 'FAIL'} {label}: jump without change = no dip: {err:.1e}", (ej + er)[:2])
     return good
 
 
@@ -78,7 +81,9 @@ def main():
     for f in glob.glob(os.path.join(m.ROOT, "tapmatrix*.pd")):
         shutil.copy(f, abs_dir)
     m.TM_PATH = m.ROOT
-    ok = nodip_check()
+    ok = nodip_check("C")
+    m.TM_PATH = abs_dir
+    ok &= nodip_check("Pd")
     try:
         for name, sched in SCENARIOS.items():
             m.TM_PATH = m.ROOT

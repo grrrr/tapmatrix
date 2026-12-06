@@ -2,7 +2,7 @@
 #X text 10 10 tapmatrix.tap~ <i> <parent \$0> <j> (clone in tapmatrix.out~) -- the cell input i -> output j: delread4~ with a delay ramp \, times a gain ramp, f 96;
 #X text 10 53 set <delay-ms> <gain> <ramp-ms>: to the targets \; during a dip only the targets after it. jump <delay> <gain> <xfade>: fade out \, jump \, fade in. keep <xfade>: the same with the current targets. get <delay-array> <gain-array>: write index j. [r <parent>-clear]: gain 0 now., f 96;
 #X obj 16 128 inlet;
-#X obj 16 153 route set jump keep get xfade, f 112;
+#X obj 16 153 route set jump keep get xfade cmp, f 112;
 #N canvas 50 50 530 375 apply 0;
 #X text 10 10 apply <delay> <gain> <ramp>: ramps there \; a silent cell (target gain 0) jumps in delay. Holds the targets \, sends them out (2 \, 3) on every change. Right inlet: clear (gain 0 now)., f 71;
 #X obj 10 69 inlet;
@@ -200,6 +200,10 @@
 #X obj 129 455 sel 0;
 #X obj 128 479 t f b, f 6;
 #X obj 821 286 t a a b, f 10;
+#X obj 1000 500 expr (\$f5 != 0) || (\$f2 != \$f4) || (\$f2 != 0 && \$f1 != \$f3), f 40;
+#X obj 1000 560 sel 1;
+#X obj 1000 590 s \$2-chg;
+#X text 1000 470 cmp <delay> <gain>: bang to the parent's chg when a jump would change something (in a dip: always), f 40;
 #X connect 2 0 3 0;
 #X connect 3 0 25 0;
 #X connect 3 1 57 0;
@@ -299,3 +303,9 @@
 #X connect 72 2 66 0;
 #X connect 72 2 17 0;
 #X connect 72 2 41 0;
+#X connect 3 5 73 0;
+#X connect 4 2 73 2;
+#X connect 4 3 73 3;
+#X connect 18 1 73 4;
+#X connect 73 0 74 0;
+#X connect 74 0 75 0;
