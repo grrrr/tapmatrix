@@ -109,8 +109,8 @@
 #N canvas 50 50 674 440 read 0;
 #X text 10 10 read: the delay (ms \, signal) -> the delayed input. interp 4: delread4~. interp 2 (linear): delread4~ at the two neighbouring whole-sample delays \, weighted by the fraction (exact there: no interpolation)., f 80;
 #X obj 12 130 inlet~;
-#X obj 12 190 expr~ if($f3 \, floor($v1*$f2)/$f2 \, $v1), f 30;
-#X obj 252 190 expr~ floor($v1*$f2)/$f2+1/$f2, f 24;
+#X obj 12 190 expr~ if($f3 \, floor($v1*$f2)/max($f2 \, 1) \, $v1), f 30;
+#X obj 252 190 expr~ floor($v1*$f2)/max($f2 \, 1)+1/max($f2 \, 1), f 24;
 #X obj 462 190 expr~ $f3*($v1*$f2-floor($v1*$f2)), f 24;
 #X obj 12 260 delread4~ \$2-d-\$1;
 #X obj 252 260 delread4~ \$2-d-\$1;
@@ -150,8 +150,8 @@
 #N canvas 50 50 667 428 read 0;
 #X text 10 10 read: the delay (ms \, signal) -> the delayed input. interp 4: delread4~. interp 2 (linear): delread4~ at the two neighbouring whole-sample delays \, weighted by the fraction (exact there: no interpolation)., f 80;
 #X obj 10 70 inlet~;
-#X obj 10 165 expr~ if($f3 \, floor($v1*$f2)/$f2 \, $v1), f 30;
-#X obj 250 165 expr~ floor($v1*$f2)/$f2+1/$f2, f 24;
+#X obj 10 165 expr~ if($f3 \, floor($v1*$f2)/max($f2 \, 1) \, $v1), f 30;
+#X obj 250 165 expr~ floor($v1*$f2)/max($f2 \, 1)+1/max($f2 \, 1), f 24;
 #X obj 460 165 expr~ $f3*($v1*$f2-floor($v1*$f2)), f 24;
 #X obj 10 235 delread4~ \$2-d-\$1;
 #X obj 250 235 delread4~ \$2-d-\$1;
