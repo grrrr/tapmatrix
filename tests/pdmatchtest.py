@@ -53,6 +53,21 @@ SCENARIOS = {
 }
 
 
+# a jump that changes nothing must not dip (C external; the abstraction still dips): same output as without the jump
+NODIP_SETUP = (10, "; d 0 5 9 3; g 0 0.5 0.8 0.6; ctl row 0 0 d g")
+NODIP_JUMP = (100, "; ctl jump 0 20 d g")
+
+
+def nodip_check():
+    xj, ej = m.build("nodip_j", [NODIP_SETUP, NODIP_JUMP], 4)
+    xr, er = m.build("nodip_r", [NODIP_SETUP], 4)
+    n = min(len(xj), len(xr))
+    err = np.abs(xj[:n] - xr[:n]).max() / max(np.abs(xr).max(), 1e-9)
+    good = err < 1e-9 and not ej and not er
+    print(f"{'PASS' if good else 'FAIL'} C: jump without change = no dip: {err:.1e}", (ej + er)[:2])
+    return good
+
+
 def main():
     ext = glob.glob(os.path.join(m.ROOT, "tapmatrix~.pd_*")) + glob.glob(os.path.join(m.ROOT, "tapmatrix~.dll"))
     if not ext:
@@ -62,7 +77,8 @@ def main():
     abs_dir = tempfile.mkdtemp(prefix="tmabs")
     for f in glob.glob(os.path.join(m.ROOT, "tapmatrix*.pd")):
         shutil.copy(f, abs_dir)
-    ok = True
+    m.TM_PATH = m.ROOT
+    ok = nodip_check()
     try:
         for name, sched in SCENARIOS.items():
             m.TM_PATH = m.ROOT

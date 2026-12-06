@@ -335,6 +335,15 @@ static void tapmatrix_jump(t_tapmatrix *x, t_symbol *s, int argc, t_atom *argv)
             tap_set(x, &x->x_tap[o * ins + in], ms2d(x, dv[o - first].w_float), gv[o - first].w_float, 0);
         return;
     }
+    if (!x->x_jleft[in]) {          /* no dip when nothing changes (a silent cell's delay does not count) */
+        int changed = 0;
+        for (int o = first; o < first + n && o - first < ng && !changed; o++) {
+            const t_tap *t = &x->x_tap[o * ins + in];
+            const t_sample g = gv[o - first].w_float;
+            changed = g != t->gto || (g != 0 && ms2d(x, dv[o - first].w_float) != t->dto);
+        }
+        if (!changed) return;
+    }
     if (!x->x_jleft[in]) {          /* start the dip: targets stay, gains to 0 */
         for (int o = 0; o < x->x_outs; o++) {
             t_tap *t = &x->x_tap[o * ins + in];
