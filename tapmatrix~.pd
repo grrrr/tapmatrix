@@ -154,10 +154,10 @@
 #X connect 6 0 5 1;
 #X restore 14 417 pd loop;
 #X obj 120 560 spigot 1;
-#X obj 300 560 r \$0-xfmode;
+#X obj 300 560 r \$0_xfmode;
 #X obj 300 590 == 0;
 #X obj 420 600 f, f 4;
-#X obj 420 30 r \$0-chg;
+#X obj 420 30 r \$0_chg;
 #X msg 420 60 1;
 #X obj 57 660 spigot 0;
 #X obj 208 625 spigot 0;
@@ -326,7 +326,7 @@
 #X connect 9 0 10 0;
 #X connect 11 0 4 0;
 #X restore 290 266 pd get;
-#X obj 413 266 s \$0-clear;
+#X obj 413 266 s \$0_clear;
 #X text 409 287 clear [in]: to all taps;
 #X obj 10 347 clone -do tapmatrix.out~ \$2 \$0 \$1;
 #X text 269 341 outputs \, each with its taps: '<out> <in> <message>', f 29;
@@ -396,8 +396,8 @@
 #X connect 16 0 2 0;
 #X connect 17 0 13 0;
 #X restore 344 266 pd xfade;
-#X obj 504 266 s \$0-xfmode;
-#X obj 595 265 s \$0-interp;
+#X obj 504 266 s \$0_xfmode;
+#X obj 595 265 s \$0_interp;
 #X connect 2 0 3 0;
 #X connect 2 1 5 0;
 #X connect 3 0 13 1;
